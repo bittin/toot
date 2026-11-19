@@ -9,9 +9,11 @@ mod config;
 mod error;
 mod features;
 mod i18n;
+mod media;
 mod persistence;
 mod settings;
 mod streaming;
+mod ui;
 
 fn main() -> Result<(), Error> {
     settings::init();

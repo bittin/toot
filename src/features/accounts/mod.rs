@@ -1,19 +1,24 @@
 //! Account profile view: bio/stats plus follow/mute/block relationship actions.
 
-use capitalize::Capitalize;
 use cosmic::{
     app::Task,
     iced::{self, alignment::Horizontal, ContentFit, Length},
-    widget, Apply, Element,
+    widget, Element,
 };
 use megalodon::entities::{Account, Relationship};
 
 use crate::app;
 use crate::cache::Cache;
+use crate::features::{reading::html, status};
+use crate::fl;
 
 #[derive(Debug, Clone)]
 pub enum Message {
     Open(String),
+    People(String, bool),
+    EditProfile,
+    Private(Account),
+    Report(Account),
     Follow(String, bool),
     Mute(String, bool),
     Block(String, bool),
@@ -40,13 +45,9 @@ pub fn account<'a>(account: &'a Account, cache: &'a Cache) -> Element<'a, Messag
     });
     let stack = iced::widget::stack!(header, avatar);
     let display_name = widget::text(&account.display_name).size(18);
-    let username = widget::button::link(format!("@{}", account.username))
-        .on_press(Message::Open(account.url.clone()));
-    let bio = (!account.note.is_empty()).then_some(widget::text(
-        html2text::config::rich()
-            .string_from_read(account.note.as_bytes(), 700)
-            .unwrap(),
-    ));
+    let username =
+        widget::button::link(html::full_acct(account)).on_press(Message::Open(account.url.clone()));
+    let bio = (!account.note.is_empty()).then(|| html::view(&account.note, Message::Open));
     let joined = widget::text::caption(format!(
         "Joined on {}",
         account.created_at.format("%d %b %Y")
@@ -55,32 +56,28 @@ pub fn account<'a>(account: &'a Account, cache: &'a Cache) -> Element<'a, Messag
         .fields
         .iter()
         .map(|field| {
-            let value = html2text::config::rich()
-                .string_from_read(field.value.as_bytes(), 700)
-                .unwrap();
             widget::column![
-                widget::text(field.name.capitalize()),
-                widget::text(value.clone()).class(cosmic::style::Text::Accent),
+                widget::text(field.name.clone()),
+                html::view(&field.value, Message::Open)
             ]
             .width(Length::Fill)
-            .apply(widget::button::custom)
-            .class(cosmic::style::Button::Icon)
-            .on_press(Message::Open(value.clone()))
             .into()
         })
         .collect();
     let followers = widget::column![
-        widget::text::text("Followers"),
+        widget::button::link(crate::fl!("profile-followers"))
+            .on_press(Message::People(account.id.clone(), false)),
         widget::text::title3(account.followers_count.to_string()),
     ];
     let following = widget::column![
-        widget::text::text("Following"),
+        widget::button::link(crate::fl!("profile-following"))
+            .on_press(Message::People(account.id.clone(), true)),
         widget::text::title3(account.following_count.to_string()),
     ]
     .width(Length::FillPortion(1))
     .align_x(Horizontal::Center);
     let statuses = widget::column![
-        widget::text::text("Posts"),
+        widget::text::text(crate::fl!("profile-posts")),
         widget::text::title3(account.statuses_count.to_string()),
     ]
     .width(Length::FillPortion(1))
@@ -99,7 +96,8 @@ pub fn account<'a>(account: &'a Account, cache: &'a Cache) -> Element<'a, Messag
     )
     .class(cosmic::style::Container::Card);
 
-    let relationship_actions = (!is_me).then(|| relationship_actions(account, relationship));
+    let can_act = cache.me.is_some() && !is_me;
+    let relationship_actions = can_act.then(|| relationship_actions(account, relationship));
 
     let settings = (!fields.is_empty()).then_some(widget::settings::section().extend(fields));
     let content = widget::column![
@@ -107,18 +105,27 @@ pub fn account<'a>(account: &'a Account, cache: &'a Cache) -> Element<'a, Messag
         display_name,
         username,
         relationship_actions,
+        is_me.then(|| widget::button::standard(fl!("profile-edit")).on_press(Message::EditProfile)),
+        can_act.then(|| widget::button::standard(fl!("private-write"))
+            .on_press(Message::Private(account.clone()))),
         bio,
         joined,
         info,
-        settings
+        settings,
+        can_act.then(|| widget::button::standard(fl!("reading-report"))
+            .on_press(Message::Report(account.clone())))
     ]
     .align_x(Horizontal::Center)
     .width(Length::Fill)
     .spacing(spacing.space_xs);
 
-    widget::settings::flex_item_row(vec![content.into()])
-        .padding(spacing.space_xs)
-        .into()
+    widget::container(
+        widget::settings::flex_item_row(vec![content.into()]).padding(spacing.space_xs),
+    )
+    .width(Length::Fill)
+    .padding(spacing.space_s)
+    .class(cosmic::style::Container::Card)
+    .into()
 }
 
 fn relationship_actions<'a>(
@@ -132,18 +139,30 @@ fn relationship_actions<'a>(
     let blocking = relationship.is_some_and(|r| r.blocking);
 
     widget::row![
-        widget::button::text(if following { "Unfollow" } else { "Follow" })
-            .class(if following {
-                cosmic::theme::Button::Standard
-            } else {
-                cosmic::theme::Button::Suggested
-            })
-            .on_press(Message::Follow(account.id.clone(), following)),
-        widget::button::text(if muting { "Unmute" } else { "Mute" })
-            .on_press(Message::Mute(account.id.clone(), muting)),
-        widget::button::text(if blocking { "Unblock" } else { "Block" })
-            .class(cosmic::theme::Button::Destructive)
-            .on_press(Message::Block(account.id.clone(), blocking)),
+        widget::button::text(if following {
+            crate::fl!("action-unfollow")
+        } else {
+            crate::fl!("action-follow")
+        })
+        .class(if following {
+            cosmic::theme::Button::Standard
+        } else {
+            cosmic::theme::Button::Suggested
+        })
+        .on_press(Message::Follow(account.id.clone(), following)),
+        widget::button::text(if muting {
+            crate::fl!("action-unmute")
+        } else {
+            crate::fl!("action-mute")
+        })
+        .on_press(Message::Mute(account.id.clone(), muting)),
+        widget::button::text(if blocking {
+            crate::fl!("action-unblock")
+        } else {
+            crate::fl!("action-block")
+        })
+        .class(cosmic::theme::Button::Destructive)
+        .on_press(Message::Block(account.id.clone(), blocking)),
     ]
     .spacing(spacing.space_xs)
     .into()
@@ -153,10 +172,11 @@ fn relationship_actions<'a>(
 /// [`Message::Block`] carry no view-only behavior of their own — they're
 /// intercepted in [`app::AppModel::update`] to perform the actual API call.
 pub fn update(message: Message) -> Task<app::Message> {
-    if let Message::Open(url) = message {
-        if let Err(err) = open::that_detached(&url) {
-            tracing::error!("{err}");
+    match message {
+        Message::Open(url) => cosmic::task::message(app::Message::Open(url)),
+        Message::Report(account) => {
+            cosmic::task::message(app::Message::Status(status::Message::Report(account, None)))
         }
+        _ => Task::none(),
     }
-    Task::none()
 }

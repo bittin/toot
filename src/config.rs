@@ -7,12 +7,18 @@ use cosmic::{
 
 use crate::app::AppModel;
 
-#[derive(Debug, Default, Clone, CosmicConfigEntry, Eq, PartialEq)]
+#[derive(
+    Debug, Default, Clone, serde::Serialize, serde::Deserialize, CosmicConfigEntry, Eq, PartialEq,
+)]
+#[serde(default)]
 #[version = 1]
-pub struct TootConfig {
+pub struct MomoConfig {
     pub server: String,
+    /// First-run setup was completed or public browsing was chosen.
+    pub onboarding_completed: bool,
     /// Hide boosted (reblogged) statuses from timelines.
     pub hide_boosts: bool,
+    pub disable_desktop_notifications: bool,
     /// Hide reply statuses from timelines.
     pub hide_replies: bool,
     /// How much of each post to render in feeds.
@@ -33,11 +39,11 @@ pub enum ThemeMode {
 impl ThemeMode {
     pub const ALL: [ThemeMode; 3] = [ThemeMode::Light, ThemeMode::Dark, ThemeMode::System];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            ThemeMode::Light => "Light",
-            ThemeMode::Dark => "Dark",
-            ThemeMode::System => "System",
+            ThemeMode::Light => crate::fl!("settings-theme-light"),
+            ThemeMode::Dark => crate::fl!("settings-theme-dark"),
+            ThemeMode::System => crate::fl!("settings-theme-system"),
         }
     }
 
@@ -69,29 +75,29 @@ impl FeedDensity {
         FeedDensity::Full,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            FeedDensity::TextOnly => "Text only",
-            FeedDensity::Compact => "Compact",
-            FeedDensity::Full => "Full",
+            FeedDensity::TextOnly => crate::fl!("settings-density-text"),
+            FeedDensity::Compact => crate::fl!("settings-density-compact"),
+            FeedDensity::Full => crate::fl!("settings-density-full"),
         }
     }
 }
 
-impl TootConfig {
+impl MomoConfig {
     pub fn config_handler() -> Option<Config> {
-        Config::new(AppModel::APP_ID, TootConfig::VERSION).ok()
+        Config::new(AppModel::APP_ID, MomoConfig::VERSION).ok()
     }
 
-    pub fn config() -> TootConfig {
+    pub fn config() -> MomoConfig {
         match Self::config_handler() {
             Some(config_handler) => {
-                TootConfig::get_entry(&config_handler).unwrap_or_else(|(errs, config)| {
+                MomoConfig::get_entry(&config_handler).unwrap_or_else(|(errs, config)| {
                     tracing::error!("errors loading config: {:?}", errs);
                     config
                 })
             }
-            None => TootConfig::default(),
+            None => MomoConfig::default(),
         }
     }
 }
