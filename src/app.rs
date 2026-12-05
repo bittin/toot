@@ -700,10 +700,6 @@ impl Application for AppModel {
     }
 
     fn context_drawer(&self) -> Option<context_drawer::ContextDrawer<'_, Self::Message>> {
-        if self.onboarding.is_some() || !self.core.window.show_context {
-            return None;
-        }
-
         Some(match &self.context_page {
             ContextPage::About => context_drawer::about(
                 &self.about,
