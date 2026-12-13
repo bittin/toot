@@ -10,7 +10,7 @@ use crate::features::{
     timeline,
 };
 use crate::fl;
-use cosmic::app::{context_drawer, Core, Task};
+use cosmic::app::{Core, Task};
 use cosmic::cosmic_config;
 use cosmic::iced::alignment::{Horizontal, Vertical};
 use cosmic::iced::{Length, Subscription};
@@ -699,37 +699,27 @@ impl Application for AppModel {
         Task::batch(tasks)
     }
 
-    fn context_drawer(&self) -> Option<context_drawer::ContextDrawer<'_, Self::Message>> {
-        Some(match &self.context_page {
-            ContextPage::About => context_drawer::about(
-                &self.about,
-                |url| Message::Open(url.to_string()),
-                Message::ToggleContextDrawer,
-            )
-            .title(self.context_page.title()),
+    fn context_drawer(&self) -> widget::ContextDrawer<'_, Self::Message> {
+        let content = match &self.context_page {
+            ContextPage::About => widget::about(&self.about, |url| Message::Open(url.to_string())),
             ContextPage::Social(crate::features::social::Page::People(_, _)) => {
-                context_drawer::context_drawer(
-                    self.social.view(&self.cache),
-                    Message::ToggleContextDrawer,
-                )
-                .title(self.context_page.title())
+                self.social.view(&self.cache)
             }
             ContextPage::Account(_) | ContextPage::Status(_) | ContextPage::Social(_) => {
-                return None;
+                widget::space().into()
             }
-            ContextPage::Settings => {
-                let content = settings::view(
-                    &self.config,
-                    &self.sessions.sessions,
-                    self.sessions.active,
-                    self.confirm_clear_cache,
-                    self.clearing_cache,
-                )
-                .map(Message::Settings);
-                context_drawer::context_drawer(content, Message::ToggleContextDrawer)
-                    .title(self.context_page.title())
-            }
-        })
+            ContextPage::Settings => settings::view(
+                &self.config,
+                &self.sessions.sessions,
+                self.sessions.active,
+                self.confirm_clear_cache,
+                self.clearing_cache,
+            )
+            .map(Message::Settings),
+        };
+
+        widget::context_drawer(content, Message::ToggleContextDrawer)
+            .title(self.context_page.title())
     }
 
     fn dialog(&self) -> Option<Element<'_, Self::Message>> {
@@ -932,8 +922,8 @@ impl Application for AppModel {
             return Task::none();
         }
 
-        if self.core.window.show_context {
-            self.core.window.show_context = false;
+        if self.core.show_context() {
+            self.core.set_show_context(false);
         }
 
         Task::none()
@@ -2031,7 +2021,7 @@ impl Application for AppModel {
             Message::StartOnboarding => {
                 if self.onboarding.is_none() {
                     self.setup_serial += 1;
-                    self.core.window.show_context = false;
+                    self.core.set_show_context(false);
                     self.onboarding = Some(onboarding::State::new(
                         self.setup_serial,
                         false,
@@ -2111,12 +2101,12 @@ impl Application for AppModel {
                         | ContextPage::Social(crate::features::social::Page::People(_, _))
                 ) {
                     if self.context_page == context_page {
-                        self.core.window.show_context = !self.core.window.show_context;
+                        self.core.toggle_show_context();
                     } else {
                         self.context_page = context_page;
-                        self.core.window.show_context = true;
+                        self.core.set_show_context(true);
                     }
-                    if self.core.window.show_context {
+                    if self.core.show_context() {
                         if let ContextPage::Social(page) = &self.context_page {
                             tasks.push(self.social.open(page.clone(), self.mastodon.clone()));
                         }
@@ -2153,16 +2143,16 @@ impl Application for AppModel {
                             self.context_history.remove(0);
                         }
                     }
-                    self.core.window.show_context = false;
+                    self.core.set_show_context(false);
                     tasks.push(self.load_reader());
                     self.auto_comments = self.thread.as_ref().map(|thread| thread.request);
                     tasks.push(self.update_title());
                 } else {
-                    self.core.window.show_context = false;
+                    self.core.set_show_context(false);
                 }
             }
             Message::ToggleContextDrawer => {
-                self.core.window.show_context = !self.core.window.show_context;
+                self.core.toggle_show_context();
             }
             Message::VideoTick => {
                 if let Some(video) = &mut self.video {
@@ -3325,7 +3315,7 @@ impl AppModel {
         self.cache.reading = reading::State::new(self.mastodon.is_authenticated());
         self.dialog_pages.clear();
         self.dialog_editor = widget::text_editor::Content::default();
-        self.core.window.show_context = false;
+        self.core.set_show_context(false);
         self.context_page = ContextPage::default();
         self.image_queue.clear();
         self.image_inflight.clear();
